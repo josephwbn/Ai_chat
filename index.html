@@ -1,0 +1,522 @@
+<!doctype html><html lang="yi" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>AI Chat</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:flex;flex-direction:column;height:100dvh;overflow:hidden;font-family:system-ui,sans-serif;background:#0b141a;color:#e9edef}
+header{background:#075e54;color:#fff;padding:12px 14px;font-size:19px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+#top{display:flex;gap:7px;padding:8px;background:#111b21}
+#top button{flex:1;padding:13px 2px;border:0;border-radius:12px;background:#00a884;color:#fff;font-size:15px}
+#chat{flex:1;padding:10px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.msg{max-width:88%;padding:9px 11px;border-radius:12px;margin:7px 0;line-height:1.5;word-break:break-word;white-space:pre-wrap}
+.me{background:#005c4b;margin-inline-start:auto}.ai{background:#202c33}.sys{background:#182229;color:#ffd54f;text-align:center;margin-inline:auto}
+.who{font-size:12px;opacity:.75;font-weight:700}
+footer{flex:none;display:flex;gap:6px;padding:8px;background:#111b21}
+footer input{flex:1;min-width:0;padding:13px;border-radius:22px;border:0;font-size:16px}
+footer button{border:0;border-radius:50%;width:54px;height:54px;touch-action:manipulation;background:#00a884;color:#fff;font-size:19px;flex:none}
+#modal{position:fixed;inset:0;background:#000b;display:none;overflow:auto;padding:12px;z-index:9}
+#modal.open{display:block}#box{background:#fff;color:#111;border-radius:16px;max-width:460px;margin:18px auto;padding:16px;line-height:1.55}
+#box button{width:100%;padding:14px;margin:6px 0;border:0;border-radius:12px;background:#00a884;color:#fff;font-size:16px}
+#box button.alt{background:#eceff1;color:#111}
+#box input,#box textarea,#box select{width:100%;padding:12px;margin:4px 0 10px;border:1px solid #999;border-radius:9px;font-size:15px}
+#box label{font-weight:700}.help{background:#e8f5e9;border-radius:10px;padding:10px;margin:8px 0}
+#toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:#000d;color:#fff;padding:9px 14px;border-radius:18px;display:none;z-index:10}
+img.att{max-width:100%;border-radius:9px}
+</style></head><body>
+<header><span id="gTitle">AI Chat</span><button id="stop" style="display:none;border:0;border-radius:9px;background:#c62828;color:#fff;padding:8px 12px">⏹ STOP</button></header>
+<div id="top"><button id="bAdd">🤖 צולייג AI</button><button id="bGroups">👥 גרופעס</button><button id="bMore">⚙️ מער</button></div>
+<div id="chat"></div>
+<footer><button id="bSend">➤</button><input id="inp" placeholder="שרייב א מעסעדזש…"><button id="bFile">📎</button></footer>
+<input type="file" id="fileInp" multiple style="display:none">
+<div id="modal"><div id="box"></div></div><div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let S=null;try{S=JSON.parse(store.get('aichat')||'null')}catch(e){}
+if(!S||!S.groups)S={ais:[],groups:[{id:1,name:'My AI Council',msgs:[]}],cur:1,mode:'discuss',rounds:2};
+let running=false,stopFlag=false,attachments=[],activeCtrl=null;
+const PRESETS={
+ openai:{name:'ChatGPT',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',help:'דארפסט אן OpenAI API key פון platform.openai.com/api-keys (הייבט אן מיט sk-). א ChatGPT סובסקריפשאן אליין איז נישט גענוג — מען דארף billing.'},
+ gemini:{name:'Gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta/interactions',model:'gemini-4-hydrogen',help:'פרייער key פון aistudio.google.com/apikey מיט דיין Google אקאונט.'},
+ groq:{name:'Groq',endpoint:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-120b',help:'פרייער key פון console.groq.com/keys (הייבט אן מיט gsk_).'},
+ claude:{name:'Claude',endpoint:'https://api.anthropic.com/v1/messages',model:'claude-sonnet-4-5',help:'דארפסט א Claude Console key פון console.anthropic.com/settings/keys (הייבט אן מיט sk-ant-), מיט billing.'},
+ meta:{name:'Meta AI',endpoint:'https://api.meta.ai/v1/chat/completions',model:'muse-spark-1.3',help:'דארפסט צוטריט צום Meta Model API dashboard און אן API key פון דארט.'},
+ custom:{name:'',endpoint:'',model:'',help:'סיי וועלכע OpenAI-compatible API: endpoint, model און key.'}};
+
+// ===== Offline Learner AI: learns ONLY from this app's conversations =====
+const DICT={hello:'שלום / העלא',hi:'העלא',thanks:'א דאנק',thank:'דאנקען',yes:'יא',no:'ניין',what:'וואס',why:'פארוואס',how:'ווי אזוי',when:'ווען',where:'וואו',who:'ווער',cat:'קאץ',dog:'הונט',house:'הויז',book:'בוך',water:'וואסער',food:'עסן',good:'גוט',bad:'שלעכט',big:'גרויס',small:'קליין',learn:'לערנען',word:'ווארט',friend:'פריינט',today:'היינט',tomorrow:'מארגן',morning:'אינדערפרי',night:'נאכט',phone:'טעלעפאן',app:'עפפ',bug:'באג / פראבלעם',fix:'פארעכטן',help:'העלפן',question:'פראגע',answer:'ענטפער',שלום:'hello / peace',דאנק:'thanks',יא:'yes',ניין:'no',וואס:'what',פארוואס:'why',גוט:'good',לערנען:'to learn',ווארט:'word',פריינט:'friend',היינט:'today',העלף:'help'};
+
+const SCIENCE={sun:'די זון איז א שטערן. איר ליכט נעמט 8 מינוט צו אנקומען צו דער ערד.',moon:'די לבנה דרייט זיך ארום דער ערד אין בערך 27 טעג.',earth:'די ערד דרייט זיך ארום דער זון אין 365 טעג.',water:'וואסער איז H2O — צוויי הידראגען און איין אקסיגען. עס פרירט ביי 0°C און קאכט ביי 100°C.',gravity:'גראוויטי ציט אלעס צו דער ערד. דערפאר פאלן זאכן אראפ, נישט ארויף.',electricity:'עלעקטריציטעט איז די באוועגונג פון עלעקטראנען דורך א דראט.',atom:'אן אטאם האט א קערן מיט פראטאנען און נעוטראנען, און עלעקטראנען ארום אים.',dna:'DNA איז דער בוך פון אינסטרוקציעס אין יעדן לעבעדיגן תא.',brain:'דער מח האט בערך 86 ביליאן נעוראנען.',light:'ליכט לויפט 300,000 קילאמעטער א סעקונדע — דאס שנעלסטע אין אוניווערס.',sound:'קול לויפט בערך 343 מעטער א סעקונדע אין לופט.',plant:'פלאנצן מאכן עסן פון זון-ליכט, וואסער און לופט — פאטאסינטעז.',human:'א מענטש האט 206 ביינער און בערך 60% וואסער אין קערפער.',computer:'א קאמפיוטער ארבעט מיט 0 און 1 — בינארי. 8 ביטס = 1 בייט.',internet:'אינטערנעט איז א נעץ פון קאמפיוטערס וואס רעדן איינער מיטן אנדערן דורך פאקעטן.',זון:'the sun — א שטערן, איר ליכט נעמט 8 מינוט צו אונז',לבנה:'the moon — דרייט זיך ארום דער ערד אין 27 טעג',ערד:'the earth — דרייט זיך ארום דער זון אין 365 טעג',וואסער:'water — H2O, פרירט ביי 0°C, קאכט ביי 100°C',ליכט:'light — 300,000 ק"מ א סעקונדע',קול:'sound — 343 מעטער א סעקונדע אין לופט'};
+const LANGUAGE={noun:'א נאמען-ווארט (noun) איז א מענטש, פלאץ אדער זאך: cat, house, man.',verb:'א טו-ווארט (verb) איז אן אקציע: run, learn, eat.',adjective:'אן אדיעקטיוו באשרייבט א נאמען-ווארט: big cat, good book.',sentence:'א זאץ דארף האבן א סוביעקט און א ווערב: "The cat sleeps."',plural:'מערצאל אין ענגליש: געווענליך לייג צו s — cat→cats, book→books.',past:'פארגאנגענע צייט: געווענליך ed — learn→learned. אבער go→went, see→saw.',question:'א פראגע הייבט זיך אן מיט what/why/how/when/where/who, אדער מיט is/are/do.'};
+
+if(!S.learner)S.learner={on:true,xp:0,pairs:{},next:{},words:{},seen:0};
+function learnFrom(who,text){const L=S.learner;const clean=String(text).toLowerCase().replace(/[^\p{L}\p{N}\s']/gu,' ');
+ const ws=clean.split(/\s+/).filter(w=>w.length>1);if(!ws.length)return;
+ L.seen++;ws.forEach(w=>{L.words[w]=(L.words[w]||0)+1});
+ for(let i=0;i<ws.length-1;i++){const a=ws[i],b=ws[i+1];(L.next[a]=L.next[a]||{})[b]=((L.next[a]||{})[b]||0)+1}
+ const g=group();const prev=g.msgs[g.msgs.length-2];
+ if(prev&&prev.who!=who&&who!='Learner'){const q=prev.text.toLowerCase().trim().slice(0,120);
+  if(q&&text.length<400)L.pairs[q]={a:text,n:((L.pairs[q]||{}).n||0)+1}}
+ L.xp+=ws.length;save()}
+
+
+// --- Yiddish + English language understanding (offline) ---
+const YI_GRAMMAR={
+ 'איך':'I','דו':'you','ער':'he','זי':'she','מיר':'we','איר':'you (plural)','זיי':'they',
+ 'מיין':'my','דיין':'your','זיין':'his','אירע':'her','אונזער':'our','זייער':'their',
+ 'בין':'am','ביסט':'are','איז':'is','זענען':'are','וועל':'will','וועסט':'will','וועט':'will',
+ 'האב':'have','האסט':'have','האט':'has','האבן':'have','קען':'can','קענסט':'can','קענען':'can',
+ 'וויל':'want','ווילסט':'want','ווילן':'want','מוז':'must','דארף':'need','מעג':'may',
+ 'וואס':'what','ווער':'who','וואו':'where','ווען':'when','פארוואס':'why','ווי':'how','וועלכע':'which','וויפיל':'how many',
+ 'און':'and','אדער':'or','אבער':'but','ווייל':'because','אויב':'if','אז':'that','מיט':'with','אן':'without',
+ 'פון':'from/of','צו':'to','אין':'in','אויף':'on','אונטער':'under','איבער':'over','פאר':'for/before','נאך':'after/still',
+ 'נישט':'not','יא':'yes','ניין':'no','זייער':'very','אזוי':'so','אויך':'also','נאר':'only','שוין':'already','יעצט':'now',
+ 'היינט':'today','מארגן':'tomorrow','נעכטן':'yesterday','דא':'here','דארט':'there','אלץ':'everything','גארנישט':'nothing'};
+const EN_GRAMMAR={i:'איך',you:'דו / איר',he:'ער',she:'זי',we:'מיר',they:'זיי',my:'מיין',your:'דיין',his:'זיין',her:'איר',our:'אונזער',their:'זייער',
+ am:'בין',is:'איז',are:'זענען / ביסט',was:'איז געווען',were:'זענען געווען',will:'וועט',have:'האב / האבן',has:'האט',can:'קען',could:'האט געקענט',
+ want:'וויל',must:'מוז',need:'דארף',what:'וואס',who:'ווער',where:'וואו',when:'ווען',why:'פארוואס',how:'ווי אזוי',which:'וועלכע',
+ and:'און',or:'אדער',but:'אבער',because:'ווייל',if:'אויב',with:'מיט',without:'אן',from:'פון',to:'צו',in:'אין',on:'אויף',under:'אונטער',over:'איבער',for:'פאר',after:'נאך',
+ not:'נישט',very:'זייער',also:'אויך',only:'נאר',already:'שוין',now:'יעצט',today:'היינט',tomorrow:'מארגן',yesterday:'נעכטן',here:'דא',there:'דארט'};
+function yiRoot(w){ // strip common Yiddish verb prefixes/suffixes to find the root
+ let r=w.replace(/^(גע|צו|אריין|ארויס|אראפ|ארויף|איבער|אונטער|אוועק|צוריק)/,'');
+ r=r.replace(/(ענדיג|ן|ט|סט|עסט|ען|ע)$/,'');return r}
+function langAnswer(question){const q=question.trim(),ws=q.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu,' ').split(/\s+/).filter(Boolean);
+ const isYi=/[\u0590-\u05FF]/.test(q);
+ // translate a sentence word by word, either direction
+ if(/^(translate|איבערזעץ|טייטש)/i.test(q)||ws.length>1&&ws.every(w=>YI_GRAMMAR[w]||EN_GRAMMAR[w]||DICT[w])){
+  const out=ws.map(w=>YI_GRAMMAR[w]||EN_GRAMMAR[w]||DICT[w]||w);
+  if(out.join(' ')!=ws.join(' '))return (isYi?'🇺🇸 ':'🗣 ')+out.join(' ')}
+ // single grammar word
+ if(ws.length==1){const w=ws[0];
+  if(YI_GRAMMAR[w])return '🗣 '+w+' = '+YI_GRAMMAR[w];
+  if(EN_GRAMMAR[w])return '🗣 '+w+' = '+EN_GRAMMAR[w];
+  const root=yiRoot(w);
+  if(root!=w&&DICT[root])return '🗣 '+w+' — דער שורש איז "'+root+'" = '+DICT[root]}
+ // explain a Yiddish sentence: who / action / negation / question
+ if(isYi&&ws.length>=2){const parts=[];
+  const who=ws.find(w=>['איך','דו','ער','זי','מיר','איר','זיי'].includes(w));
+  if(who)parts.push('ווער: '+who+' ('+YI_GRAMMAR[who]+')');
+  if(ws.includes('נישט'))parts.push('ניין-זאץ (נישט)');
+  const qw=ws.find(w=>['וואס','ווער','וואו','ווען','פארוואס','ווי','וויפיל'].includes(w));
+  if(qw)parts.push('פראגע: '+qw+' ('+YI_GRAMMAR[qw]+')');
+  if(ws.some(w=>['וועל','וועסט','וועט','וועלן'].includes(w)))parts.push('צוקונפט (וועט)');
+  if(ws.some(w=>w.startsWith('גע')&&w.length>4))parts.push('פארגאנגענהייט (גע-)');
+  if(parts.length>=2)return '🗣 איך פארשטיי דעם זאץ: '+parts.join(' · ')}
+ return null}
+
+
+// --- Google Drive sync, end-to-end encrypted (AES-GCM, passphrase never leaves phone) ---
+async function deriveKey(pass,salt){const enc=new TextEncoder();
+ const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:100000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function b64(buf){return btoa(String.fromCharCode(...new Uint8Array(buf)))}
+function unb64(t){return Uint8Array.from(atob(t),c=>c.charCodeAt(0))}
+async function encryptData(pass,obj){const salt=crypto.getRandomValues(new Uint8Array(16));
+ const iv=crypto.getRandomValues(new Uint8Array(12));const key=await deriveKey(pass,salt);
+ const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj)));
+ return JSON.stringify({type:'aichat-e2e',salt:b64(salt),iv:b64(iv),data:b64(ct)})}
+async function decryptData(pass,text){const b=JSON.parse(text);
+ const key=await deriveKey(pass,unb64(b.salt));
+ const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(b.iv)},key,unb64(b.data));
+ return JSON.parse(new TextDecoder().decode(pt))}
+let gToken=null;
+function googleToken(clientId){return new Promise((res,rej)=>{
+ const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';
+ sc.onload=()=>{try{google.accounts.oauth2.initTokenClient({client_id:clientId,
+   scope:'https://www.googleapis.com/auth/drive.appdata',
+   callback:r=>r.access_token?(gToken=r.access_token,res(gToken)):rej(new Error('no token'))}).requestAccessToken()}
+  catch(e){rej(e)}};sc.onerror=()=>rej(new Error('load'));document.head.appendChild(sc)})}
+async function driveFind(){const r=await fetch("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='aichat-sync.json'&fields=files(id)",
+ {headers:{Authorization:'Bearer '+gToken}});const j=await r.json();
+ return j.files&&j.files.length?j.files[0].id:null}
+async function driveUpload(text){const id=await driveFind();
+ const meta={name:'aichat-sync.json',parents:id?undefined:['appDataFolder']};
+ const form=new FormData();
+ form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
+ form.append('file',new Blob([text],{type:'application/json'}));
+ const url=id?'https://www.googleapis.com/upload/drive/v3/files/'+id+'?uploadType=multipart'
+             :'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+ const r=await fetch(url,{method:id?'PATCH':'POST',headers:{Authorization:'Bearer '+gToken},body:form});
+ if(!r.ok)throw new Error('Drive HTTP '+r.status)}
+async function driveDownload(){const id=await driveFind();if(!id)throw new Error('קיין סינק געפינען אין Drive');
+ const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media',
+  {headers:{Authorization:'Bearer '+gToken}});if(!r.ok)throw new Error('Drive HTTP '+r.status);
+ return r.text()}
+
+// --- Learner v2 brain: reasoning, math, retrieval (all offline, tiny) ---
+function stem(w){return w.replace(/(ing|edly|edly|ed|es|s)$/,'')}
+function tokens(t){return t.toLowerCase().replace(/[^\p{L}\p{N}\s.+\-*/=]/gu,' ').split(/\s+/).filter(w=>w.length>1)}
+const STOP=new Set('the a an is are was were what who why how when where which do does did can could you i me my we it this that of to in on for and or but if then so as at by with from be been have has had will would should not no yes'.split(' '));
+function smartAnswer(question){const L=S.learner,q=question.toLowerCase().trim(),ws=tokens(q);
+ // math: 12*8, what is 45+17, 15% of 200
+ let m=q.match(/(-?\d+(?:\.\d+)?)\s*%\s*(?:of|פון)\s*(-?\d+(?:\.\d+)?)/);
+ if(m)return '🧮 '+m[1]+'% פון '+m[2]+' = '+(+m[1]/100*+m[2]);
+ m=q.match(/(-?\d+(?:\.\d+)?)\s*([+\-*/x×])\s*(-?\d+(?:\.\d+)?)/);
+ if(m){const a=+m[1],b=+m[3],op=m[2];const r=op=='+'?a+b:op=='-'?a-b:(op=='/'?a/b:a*b);
+  return '🧮 '+a+' '+op+' '+b+' = '+(Math.round(r*10000)/10000)}
+ // time/date
+ if(/what time|ווי שפעט|שעה/.test(q))return '🕐 יעצט איז '+new Date().toLocaleTimeString();
+ if(/what day|today|היינט/.test(q)&&ws.length<=4)return '📅 היינט איז '+new Date().toLocaleDateString();
+ // definitions learned: "X is Y" facts + inference chains
+ const facts={};Object.keys(L.pairs).forEach(k=>{const a=L.pairs[k].a;
+  const mm=(k+' '+a).match(/^(.{2,30}?)\s+is\s+(.{2,60})$/i);if(mm)facts[mm[1].trim().toLowerCase()]=mm[2].trim()});
+ const subj=ws.filter(w=>!STOP.has(w)).join(' ');
+ if(facts[subj])return '💡 '+subj+' is '+facts[subj]+'.';
+ // TF-IDF style retrieval over learned pairs
+ const keys=Object.keys(L.pairs);let best=null,bs=0;
+ const df={};keys.forEach(k=>{new Set(tokens(k)).forEach(w=>df[w]=(df[w]||0)+1)});
+ keys.forEach(k=>{const kw=new Set(tokens(k).map(stem));let sc=0;
+  ws.forEach(w=>{if(kw.has(stem(w))&&!STOP.has(w))sc+=1/Math.log(2+(df[w]||1))});
+  sc*=1+Math.min(2,(L.pairs[k].n||1)*0.2);
+  if(sc>bs){bs=sc;best=L.pairs[k].a}});
+ if(best&&bs>0.55)return best;
+ // co-occurrence: words that appear near question words in learned vocab chains
+ const near={};ws.forEach(w=>{const nx=L.next[w]||{};Object.keys(nx).forEach(n=>near[n]=(near[n]||0)+nx[n])});
+ const topNear=Object.keys(near).filter(w=>!STOP.has(w)&&!ws.includes(w)).sort((a,b)=>near[b]-near[a]).slice(0,5);
+ if(topNear.length>=3)return 'פון אונזערע שמועסן געהערט דאס צו: '+topNear.join(', ')+'. ווילסטו איך זאל דערציילן מער דערפון?';
+ return null}
+
+function learnerAnswer(question){const la=langAnswer(question);if(la)return la;const sm=smartAnswer(question);if(sm)return sm;const L=S.learner;const q=question.toLowerCase().trim();
+ const ws=q.replace(/[^\p{L}\p{N}\s']/gu,' ').split(/\s+/).filter(Boolean);
+ // 1) dictionary: "what is X" / single word
+ const target=ws.length==1?ws[0]:(ws.includes('is')?ws[ws.indexOf('is')+1]:null);
+ if(target&&DICT[target])return '📖 '+target+' = '+DICT[target];
+ if(target&&SCIENCE[target])return '🔬 '+SCIENCE[target];
+ if(target&&LANGUAGE[target])return '🗣 '+LANGUAGE[target];
+ const sciHit=ws.find(w=>SCIENCE[w]);if(sciHit&&ws.length<=4)return '🔬 '+SCIENCE[sciHit];
+ if(ws.length==1&&L.words[ws[0]])return 'איך האב געזען דאס ווארט "'+ws[0]+'" '+L.words[ws[0]]+' מאל אין אונזערע שמועסן.';
+ // 2) learned Q->A
+ if(L.pairs[q])return L.pairs[q].a;
+ let best=null,bestScore=0;
+ Object.keys(L.pairs).forEach(k=>{const kw=k.split(/\s+/);let score=0;
+  ws.forEach(w=>{if(kw.includes(w))score++});if(score>bestScore&&score>=2){bestScore=score;best=L.pairs[k].a}});
+ if(best)return best;
+ // 3) build a sentence from learned word chains
+ const known=ws.filter(w=>L.next[w]);
+ if(known.length){let w=known[known.length-1];const out=[w];
+  for(let i=0;i<10;i++){const nx=L.next[w];if(!nx)break;
+   w=Object.keys(nx).sort((a,b)=>nx[b]-nx[a])[0];out.push(w);if(!L.next[w])break}
+  if(out.length>2)return 'פון וואס איך האב געלערנט פון אונז: '+out.join(' ')}
+ const knownWords=Object.keys(L.words).length;
+ S.learner.teachNext=q;save();return '🤔 דאס האב איך נאך נישט געלערנט. לערן מיך: שרייב דעם ענטפער, און איך וועל עס געדענקען פאר אייביג. (איך לערן זיך נאך.  ביז יעצט האב איך געלערנט '+knownWords+' ווערטער פון אונזערע שמועסן (לעוועל '+Math.floor(Math.sqrt(L.xp/20))+'). פרעג מיר א ווארט פון דיקטשענערי, אדער רעד ווייטער — יעדער שמועס מאכט מיך קליגער.'}
+
+
+function overseerReport(){const L=S.learner;const issues=[],good=[];
+ const active=S.ais.filter(a=>a.on!==false);
+ if(!S.ais.length)issues.push(['קיין AI איז נישט פארבונדן','דרוק 🤖 צולייג AI און פארבינד כאטש איינס (Gemini/Groq זענען פריי)']);
+ else good.push(S.ais.length+' AI פארבונדן');
+ S.ais.forEach(a=>{if(!a.key)issues.push([a.name+' האט קיין API key','עפן 🤖 → Edit און לייג אריין דעם key']);
+  if(!a.model)issues.push([a.name+' האט קיין model','עפן 🤖 → Edit און שרייב א model נאמען'])});
+ const names=S.ais.map(a=>a.name);if(new Set(names).size!=names.length)issues.push(['צוויי AIs האבן דעם זעלבן נאמען','טויש איינעםס נאמען אין 🤖 → Edit, אז מען זאל וויסן ווער ענטפערט']);
+ let totalMsgs=0,errors=0,emptyGroups=0,longest=0;
+ S.groups.forEach(g=>{totalMsgs+=g.msgs.length;longest=Math.max(longest,g.msgs.length);
+  if(!g.msgs.length)emptyGroups++;
+  g.msgs.forEach(m=>{if(m.who=='System'&&m.text.startsWith('❌'))errors++})});
+ if(errors)issues.push([errors+' גרייזן אין טשעט','קוק די ❌ מעסעדזשעס — געווענליך א שלעכטער key אדער model נאמען']);
+ else if(totalMsgs)good.push('קיין גרייזן אין טשעט');
+ if(longest>120)issues.push(['א גרופע האט '+longest+' מעסעדזשעס','מאך ⚙️ → 📋 סיכום, דערנאך מעק אויס דעם אלטן טשעט — די עפפ וועט לויפן שנעלער']);
+ if(emptyGroups>2)issues.push([emptyGroups+' ליידיגע גרופעס','מעק אויס ליידיגע גרופעס אין 👥 גרופעס']);
+ if(S.rounds>2&&active.length>2)issues.push(['רונדעס='+S.rounds+' מיט '+active.length+' AIs = לאנגע ווארטן','שטעל רונדעס צו 1-2 אין ⚙️ מער פאר שנעלערע ענטפערס']);
+ const known=Object.keys(L.words).length;
+ if(known<50)issues.push(['דער Learner ווייסט נאר '+known+' ווערטער','רעד מער אין טשעט — יעדער שמועס לערנט אים נייע ווערטער']);
+ else good.push('דער Learner ווייסט '+known+' ווערטער');
+ if(!L.on)issues.push(['דער Learner איז אפגעשטעלט','צינד אים אן אין ⚙️ → 🧠 Learner']);
+ const kb=Math.round(JSON.stringify(S).length/1024);
+ if(kb>800)issues.push(['געשפארטע דאטא איז '+kb+' KB','עקספארטיר און מעק אויס אלטע טשעטס']);
+ const score=Math.max(0,100-issues.length*12);
+ return {score:score,issues:issues,good:good,totalMsgs:totalMsgs,kb:kb}}
+
+
+// ===== 1) Brain merge  2) Knows-unknown  3) Dream learning  4) Language guardian  5) Self-inference =====
+function mergeBrain(other){const L=S.learner;let added=0;
+ Object.keys(other.words||{}).forEach(w=>{if(!L.words[w])added++;L.words[w]=(L.words[w]||0)+other.words[w]});
+ Object.keys(other.next||{}).forEach(a=>{L.next[a]=L.next[a]||{};
+  Object.keys(other.next[a]).forEach(b=>{L.next[a][b]=(L.next[a][b]||0)+other.next[a][b]})});
+ Object.keys(other.pairs||{}).forEach(k=>{if(!L.pairs[k])L.pairs[k]=other.pairs[k]});
+ L.xp+=other.xp||0;L.seen+=other.seen||0;save();return added}
+function dreamLearn(){const L=S.learner;let pruned=0,strengthened=0;
+ Object.keys(L.words).forEach(w=>{if(L.words[w]==1&&w.length<3){delete L.words[w];pruned++}});
+ Object.keys(L.next).forEach(a=>{const nx=L.next[a];const best=Object.keys(nx).sort((x,y)=>nx[y]-nx[x])[0];
+  if(best&&nx[best]>=3){nx[best]++;strengthened++}});
+ const derived=inferNew();L.lastDream=new Date().toDateString();save();
+ return {pruned:pruned,strengthened:strengthened,derived:derived}}
+function inferNew(){const L=S.learner;const out=[];
+ // If learned "X is Y" and "Y is Z" from conversations, derive "X is Z" — knowledge nobody taught directly
+ const isMap={};
+ Object.keys(L.pairs).forEach(q=>{const a=String(L.pairs[q].a||'').toLowerCase();
+  const m=q.match(/^(.+?) is (.+)$/);if(m)isMap[m[1].trim()]=m[2].trim();
+  const m2=a.match(/^(.+?) is (.+)$/);if(m2)isMap[m2[1].trim()]=m2[2].trim()});
+ Object.keys(isMap).forEach(x=>{const y=isMap[x];if(isMap[y]&&isMap[y]!=x){
+  const key=x+' is '+isMap[y];
+  if(!L.pairs[key]){L.pairs[key]={a:'איך האב אליין אויסגעפונען: '+x+' is '+y+', און '+y+' is '+isMap[y]+', דערפאר '+x+' is '+isMap[y]+'.',n:1,derived:true};out.push(key)}}});
+ return out}
+function languageGuardian(){const L=S.learner;
+ const yi=Object.keys(L.words).filter(w=>/[\u0590-\u05FF]/.test(w));
+ return {yiddishWords:yi.length,total:Object.keys(L.words).length,
+  top:yi.sort((a,b)=>L.words[b]-L.words[a]).slice(0,30)}}
+
+function save(){store.set('aichat',JSON.stringify(S))}
+function group(){return S.groups.find(g=>g.id==S.cur)||S.groups[0]}
+function activeFor(g){const ids=g&&g.aiIds;const pz=(g&&g.pausedIds)||[];return S.ais.filter(a=>a.on!==false&&(!ids||ids.includes(a.id))&&!pz.includes(a.id))}
+function toast(t){const x=$('toast');x.textContent=t;x.style.display='block';setTimeout(()=>x.style.display='none',2200)}
+function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t)}catch(e){}
+ const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';
+ document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
+function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function draw(){const g=group();$('gTitle').textContent=g.name;
+ if(!g.msgs.length){$('chat').innerHTML='<div class="msg sys">קיין AI איז נאך נישט פארבונדן.<br><button id="emptyAdd" style="padding:13px 20px;border:0;border-radius:12px;background:#00a884;color:#fff;font-size:16px;margin-top:8px">＋ צולייג אן AI</button></div>';
+  $('emptyAdd').onclick=addDialog;return}
+ $('chat').innerHTML=g.msgs.map(m=>'<div class="msg '+(m.who=='You'?'me':m.who=='System'?'sys':'ai')+'"><div class=who>'+esc(m.who)+'</div>'+esc(m.text)+(m.img?'<br><img class=att src="'+m.img+'">':'')+'</div>').join('');
+ const ch=$('chat');ch.scrollTop=ch.scrollHeight;
+ document.querySelectorAll('.msg').forEach((el,i)=>{el.onclick=()=>{copyText(g.msgs[i].who+': '+g.msgs[i].text);toast('📋 קאפירט')}})}
+function modal(html){$('box').innerHTML=html;$('modal').classList.add('open')}
+function closeModal(){$('modal').classList.remove('open')}
+function addDialog(){modal('<h3>🤖 צולייג אן AI</h3>'+
+ (S.ais.length?'<p>'+S.ais.map((a,i)=>esc(a.name)+' <button class=alt data-edit="'+i+'">✏️ Edit</button>').join('<br>')+'</p>':'<p>קיין AI איז נאך נישט פארבונדן. וועל איינס:</p>')+
+ Object.keys(PRESETS).map(k=>'<button data-preset="'+k+'">＋ '+(PRESETS[k].name||'אנדערע AI (custom API)')+'</button>').join('')+
+ '<button class=alt id="mClose">צוריק</button>');
+ $('mClose').onclick=closeModal;
+ document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>aiForm(b.dataset.preset));
+ document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>aiForm(null,+b.dataset.edit))}
+function aiForm(preset,editIdx){const p=preset?PRESETS[preset]:S.ais[editIdx];
+ modal('<h3>'+(editIdx!==undefined&&editIdx!==null?'✏️ Edit AI':'＋ צולייג AI')+'</h3><div class=help>'+(preset?PRESETS[preset].help:'')+'</div>'+
+ '<label>נאמען</label><input id=fName value="'+esc(p.name||'')+'">'+
+ '<label>Endpoint</label><input id=fEnd value="'+esc(p.endpoint||'')+'" dir=ltr>'+
+ '<label>Model</label><input id=fModel value="'+esc(p.model||'')+'" dir=ltr>'+
+ '<label>API Key</label><input id=fKey type=password value="'+esc(p.key||'')+'" dir=ltr>'+
+ '<label>פערזענליכקייט (אפטיאנאל)</label><input id=fPers value="'+esc(p.pers||'')+'">'+
+ '<label>ראלע</label><select id=fRole>'+['','Researcher','Critic','Creative Thinker','Fact Checker','Analyst','Moderator','Judge','Teacher'].map(r=>'<option '+(p.role==r?'selected':'')+'>'+r+'</option>').join('')+'</select>'+
+ '<label><input type=checkbox id=fFav '+(p.fav?'checked':'')+' style="width:auto"> ⭐ פאוואריט (אריין אין נייע גרופעס אליין)</label>'+
+ '<label><input type=checkbox id=fOn '+(p.on===false?'':'checked')+' style="width:auto"> אנגעצונדן</label>'+
+ '<button id=fTest class=alt>🔌 טעסט קאנעקשאן</button><div id=fStatus></div>'+
+ '<button id=fSave>💾 היט אפ</button>'+
+ (editIdx!==undefined&&editIdx!==null?'<button id=fDel class=alt>🗑 מעק אויס</button>':'')+
+ '<button class=alt id=mClose>צוריק</button>');
+ $('mClose').onclick=closeModal;
+ const read=()=>({name:$('fName').value.trim(),endpoint:$('fEnd').value.trim(),model:$('fModel').value.trim(),key:$('fKey').value.trim(),pers:$('fPers').value.trim(),role:$('fRole').value,kind:preset||p.kind||'custom',on:$('fOn').checked,fav:$('fFav').checked});
+ $('fTest').onclick=async()=>{$('fStatus').textContent='טעסט… (קען נעמען ביז א מינוט)';
+  try{const r=await callAI(read(),[{role:'user',content:'Say OK'}]);$('fStatus').textContent='✅ ארבעט: '+r.slice(0,60)}
+  catch(e){$('fStatus').textContent='❌ '+e.message}};
+ $('fSave').onclick=()=>{const a=read();if(!a.name||!a.endpoint||!a.model){toast('פיל אויס נאמען, endpoint און model');return}
+  if(editIdx!==undefined&&editIdx!==null)S.ais[editIdx]=a;else S.ais.push(a);
+  save();closeModal();toast('✅ '+a.name+' צוגעלייגט');draw()};
+ const del=$('fDel');if(del)del.onclick=()=>{S.ais.splice(editIdx,1);save();closeModal();draw()}}
+async function callAI(ai,msgs){const isClaude=ai.endpoint.includes('anthropic.com');const isGem=ai.endpoint.includes('/interactions');
+ const headers={'Content-Type':'application/json'};
+ let body;
+ if(isClaude){headers['x-api-key']=ai.key;headers['anthropic-version']='2023-06-01';headers['anthropic-dangerous-direct-browser-access']='true';
+  const sys=msgs.filter(m=>m.role=='system').map(m=>m.content).join('\n');
+  body={model:ai.model,max_tokens:1024,system:sys,messages:msgs.filter(m=>m.role!='system')};}
+ else if(isGem){headers['x-goog-api-key']=ai.key;
+  body={model:ai.model,input:msgs.map(m=>(m.role=='system'?'[System] ':m.role=='assistant'?'[You said] ':'')+(typeof m.content=='string'?m.content:'[image attached]')).join('\n\n')};}
+ else{if(ai.key)headers['Authorization']='Bearer '+ai.key;
+  body={model:ai.model,messages:msgs};}
+ const ctrl=new AbortController();activeCtrl=ctrl;const timer=setTimeout(()=>ctrl.abort(),180000);
+ let r;try{try{r=await fetch(ai.endpoint,{method:'POST',headers:headers,body:JSON.stringify(body),signal:ctrl.signal})}
+ catch(e){if(e.name=='AbortError'&&isGem&&!ai._switched){
+   const alts=['gemini-flash-lite-latest','gemini-flash-latest'].filter(m=>m!=ai.model);
+   for(const alt of alts){try{const res=await callAI(Object.assign({},ai,{model:alt,_switched:true}),msgs);toast('🔄 '+ai.name+' → '+alt);return res}catch(e2){}}}
+  if(stopFlag||e.name=='AbortError')throw new Error(e.name=='AbortError'?'צייט אויסגעלאפן (3 מינוט) — פרוביר נאכאמאל אדער טשעק אינטערנעט':e.message);await new Promise(res=>setTimeout(res,1200));r=await fetch(ai.endpoint,{method:'POST',headers:headers,body:JSON.stringify(body),signal:ctrl.signal})}}
+ finally{clearTimeout(timer)}
+ if(!r.ok){const errTxt=await r.text();
+  if(isGem&&(r.status==503||r.status==429)&&!ai._switched){
+   const alts=['gemini-flash-lite-latest','gemini-flash-latest','gemini-4-hydrogen'].filter(m=>m!=ai.model);
+   for(const alt of alts){try{const a2=Object.assign({},ai,{model:alt,_switched:true});
+     const res=await callAI(a2,msgs);toast('🔄 '+ai.name+' → '+alt);return res}catch(e){}}}
+  throw new Error('HTTP '+r.status+' '+errTxt.slice(0,160))}
+ const j=await r.json();
+ if(isClaude)return (j.content||[]).map(c=>c.text||'').join('');
+ if(isGem){if(j.output_text)return j.output_text;
+  const st=(j.steps||[]).filter(x=>x.type=='model_output');
+  const tx=st.map(x=>(x.content||[]).filter(c=>c.type=='text').map(c=>c.text).join('')).join('');
+  if(tx)return tx;
+  if(j.outputs&&j.outputs.length)return j.outputs[j.outputs.length-1].text||'(empty)';
+  return '(empty reply)'}
+ return j.choices&&j.choices[0]&&j.choices[0].message?j.choices[0].message.content:'(empty reply)'}
+async function send(){if(running)return;const text=$('inp').value.trim();if(!text&&!attachments.length)return;
+ const seenHost={};const active=activeFor(group()).filter(a=>{let h;try{h=new URL(a.endpoint).host}catch(e){h=a.endpoint}
+  if(seenHost[h])return false;seenHost[h]=1;return true});
+ if(!active.length&&!S.learner.on){toast('צולייג ערשט אן AI');addDialog();return}
+ $('inp').value='';const g=group();
+ let full=text;attachments.forEach(a=>{if(a.text){learnFrom('File:'+a.name,a.text);full+='\n\n[File: '+a.name+']\n'+a.text.slice(0,8000)}else{full+='\n\n[Attached file: '+a.name+']'}});
+ const img=attachments.find(a=>a.img);
+ window._lastImg=(attachments.find(a=>a.img)||{}).img||null;
+ window._attNote=attachments.length?('📎 איך זע '+attachments.length+' אטאטשמענט(ס): '+attachments.map(a=>a.name+(a.img?' (בילד)':a.text?' (טעקסט, '+a.text.split(/\s+/).length+' ווערטער — איך האב זיי געלערנט)':'')).join(', ')) :'';
+ g.msgs.push({who:'You',time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),text:text||'(file)',img:img?img.img:null});attachments=[];
+ if(S.learner.teachNext&&text){S.learner.pairs[S.learner.teachNext]={a:text,n:1,taught:true};delete S.learner.teachNext;save();
+  g.msgs.push({who:'🧠 Learner (offline)',text:'✅ געלערנט! איך וועל עס געדענקען פאר אייביג.'})}
+ learnFrom('You',text);save();draw();
+ running=true;stopFlag=false;$('stop').style.display='block';
+ if(S.learner.on&&round0Learner(text)){let la=learnerAnswer(text);
+  const attNote=attachmentsNote();if(attNote)la=attNote+'\n'+la;g.msgs.push({who:'🧠 Learner (offline)',text:la});save();draw()}
+ function round0Learner(t){return true}
+ function attachmentsNote(){return window._attNote||''}
+ try{for(let round=0;(S.rounds==0||round<S.rounds)&&!stopFlag;round++){let passes=0;
+   for(const ai of active){if(stopFlag)break;
+    const hist=[{role:'system',content:'You are '+ai.name+(ai.role?', the '+ai.role+' of this council':'')+' in a group chat with the user and other AIs. '+(ai.pers||'')+' Mode: '+S.mode+'. Read everyone, answer the user, and respond to other AIs when useful. Be clear and not too long.'}];
+    g.msgs.slice(-12).forEach(m=>hist.push({role:m.who==ai.name?'assistant':'user',content:(m.who==ai.name?'':'['+m.who+'] ')+m.text}));
+    if(window._lastImg&&!ai.endpoint.includes('anthropic.com')){hist.push({role:'user',content:[{type:'text',text:'Look at the attached image and use it in your answer.'},{type:'image_url',image_url:{url:window._lastImg}}]})}
+    hist.push({role:'user',content:'[Instruction] '+(round==0?'Answer the user now.':'Continue only if you truly have something new to add: reply to the other AIs, correct mistakes, or move toward a conclusion. If you have nothing new to say, reply with exactly: PASS')});
+    try{const reply=await callAI(ai,hist);
+     if(round>0&&reply.trim().toUpperCase()=='PASS'){passes++}
+     else{g.msgs.push({who:ai.name,text:reply});learnFrom(ai.name,reply)}}
+    catch(e){g.msgs.push({who:'System',text:'❌ '+ai.name+': '+e.message})}
+    save();draw()}if(S.learner.on&&!stopFlag){const last=[...g.msgs].reverse().find(m=>m.who!='🧠 Learner (offline)'&&m.who!='System');
+     if(last){const la=learnerAnswer(last.text);
+      if(la&&!la.includes('נישט געלערנט')&&!g.msgs.some(m=>m.who=='🧠 Learner (offline)'&&m.text==la)){
+       g.msgs.push({who:'🧠 Learner (offline)',text:la});save();draw()}}}
+    if(round>0&&active.length&&passes>=active.length)break}}
+ finally{running=false;$('stop').style.display='none';save();draw()}}
+$('bSend').onclick=e=>{e.preventDefault();send()};$('bSend').addEventListener('touchend',e=>{e.preventDefault();send()},{passive:false});
+$('inp').addEventListener('keydown',e=>{if(e.key=='Enter')send()});
+$('stop').onclick=()=>{stopFlag=true;if(activeCtrl)activeCtrl.abort();toast('⏹ אפגעשטעלט')};
+$('bAdd').onclick=addDialog;
+$('bFile').onclick=()=>$('fileInp').click();
+$('fileInp').onchange=e=>{[...e.target.files].slice(0,5).forEach(f=>{
+ if(f.type.startsWith('image/')){const r=new FileReader();r.onload=()=>{attachments.push({name:f.name,img:r.result});toast('📎 '+f.name)};r.readAsDataURL(f)}
+ else if(f.size<2000000&&(f.type.startsWith('text/')||/\.(txt|md|json|csv|html|js|css|xml|log)$/i.test(f.name))){
+  const r=new FileReader();r.onload=()=>{attachments.push({name:f.name,text:String(r.result)});toast('📎 '+f.name)};r.readAsText(f)}
+ else{attachments.push({name:f.name});toast('📎 '+f.name+' (נאמען נאר)')}});e.target.value=''};
+$('bGroups').onclick=()=>{modal('<h3>👥 גרופעס</h3>'+
+ S.groups.map(g=>'<button class=alt data-g="'+g.id+'">'+esc(g.name)+' ('+g.msgs.length+')'+(g.aiIds?' · '+g.aiIds.length+' AIs':'')+'</button>').join('')+
+ '<button id=newG>＋ נייע גרופע</button><button class=alt id=mClose>צוריק</button>');
+ $('mClose').onclick=closeModal;
+ document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{S.cur=+b.dataset.g;save();closeModal();draw()});
+ $('newG').onclick=()=>{
+  modal('<h3>＋ נייע גרופע</h3><label>נאמען</label><input id=ngName>'+
+   '<p>וועלכע AIs זאלן אריינקומען? (זיי זענען שוין געסעיווט — קיין key נישט נאכאמאל)</p>'+
+   (S.ais.length?S.ais.map(a=>'<label><input type=checkbox class=ngAi value="'+a.id+'" '+(a.fav?'checked':'')+' style="width:auto"> '+esc(a.name)+(a.fav?' ⭐':'')+'</label>').join(''):'<p>נאך קיין AIs. צולייג אין 🤖.</p>')+
+   '<button id=ngAll class=alt>אויסקלייב אלע</button><button id=ngCreate>באשאף גרופע</button><button class=alt id=mClose>צוריק</button>');
+  $('mClose').onclick=closeModal;
+  $('ngAll').onclick=()=>document.querySelectorAll('.ngAi').forEach(c=>c.checked=true);
+  $('ngCreate').onclick=()=>{const n=$('ngName').value.trim()||'גרופע';
+   const ids=[...document.querySelectorAll('.ngAi:checked')].map(c=>+c.value);
+   const id=Date.now();S.groups.push({id:id,name:n,msgs:[],aiIds:ids});S.cur=id;save();closeModal();draw();
+   toast('✅ '+n+' מיט '+ids.length+' AIs')}}};
+$('bMore').onclick=()=>{modal('<h3>⚙️ מער</h3>'+
+ '<label>Mode</label><select id=mMode>'+['discuss','debate','brainstorm','research','council'].map(m=>'<option '+(S.mode==m?'selected':'')+'>'+m+'</option>').join('')+'</select>'+
+ '<label>רונדעס (וויפיל מאל יעדע AI ענטפערט)</label><select id=mRounds>'+[1,2,3,4,0].map(n=>'<option value='+n+' '+(S.rounds==n?'selected':'')+'>'+(n==0?'∞ ביז STOP':n)+'</option>').join('')+'</select>'+
+ '<button id=mDiscuss class=alt>💬 הייב אן א שמועס</button>'+
+ '<button id=mPause class=alt>⏸ אפשטעל AIs אין דעם שמועס</button>'+
+ '<button id=mCompare class=alt>⚖️ פארגלייך ענטפערס</button>'+
+ '<button id=mJudge class=alt>👨‍⚖️ AI Judge</button>'+
+ '<button id=mVote class=alt>🗳 שטימען</button>'+
+ '<button id=mSearch class=alt>🔎 זוך אין שמועסן</button>'+
+ '<button id=mLearner class=alt>🧠 Offline Learner AI</button>'+
+ '<button id=mSummary class=alt>📋 סיכום פון טשעט</button>'+
+ '<button id=mExport class=alt>📤 עקספארט טשעט</button>'+
+  '<button id=mSync class=alt>🔄 סינק צווישן דעווייסעס</button>'+
+ '<button id=mClear class=alt>🗑 מעק אויס טשעט</button>'+
+ '<button class=alt id=mClose>צוריק</button>');
+ $('mClose').onclick=closeModal;
+ $('mMode').onchange=e=>{S.mode=e.target.value;save()};
+ $('mRounds').onchange=e=>{S.rounds=+e.target.value;save()};
+ $('mClear').onclick=()=>{group().msgs=[];save();closeModal();draw()};
+ $('mSync').onclick=()=>{modal('<h3>🔄 סינק צווישן דעווייסעס</h3><p>אויף איין פאון: דרוק עקספארט און שיק דעם טעקסט צו זיך אליין (וואטסעפ/אימעיל). אויפן צווייטן פאון: פאסט עס אריין דא און דרוק אימפארט. אלעס קומט מיט — גרופעס, שמועסן, AIs און דער Learner.</p><textarea id=syncBox rows=5 placeholder="סינק טעקסט"></textarea><button id=syncOut>📤 עקספארט אלעס</button><button id=syncIn class=alt>📥 אימפארט</button><h3>🔐 Google Drive סינק (encrypted)</h3><p>דיין דאטא ווערט פארשלאסן אויפן פאון מיט דיין פאסווארט — גוגל זעט נאר פארשלאסענע אותיות. דער פאסווארט פארלאזט קיינמאל דיין פאון.</p><input id=gClient placeholder="Google Client ID" value="'+esc(localStorage.getItem('gClient')||'')+'><input id=gPass type=password placeholder="סינק פאסווארט (די זעלבע אויף ביידע פאונס)"><button id=gUp>☁️ ארויפלאדן צו Drive</button><button id=gDown class=alt>☁️ אראפלאדן פון Drive</button><button class=alt id=mClose>צוריק</button>');
+  $('mClose').onclick=closeModal;
+  $('syncOut').onclick=()=>{const t=JSON.stringify({type:'aichat-sync',v:1,data:S});
+   $('syncBox').value=t;copyText(t);toast('📋 קאפירט — שיק עס צו דיין צווייטן פאון')};
+  const gSave=()=>{localStorage.setItem('gClient',$('gClient').value.trim())};
+  $('gUp').onclick=async()=>{try{gSave();toast('☁️ פארשלאס און לאדט ארויף...');
+    await googleToken($('gClient').value.trim());
+    const enc=await encryptData($('gPass').value,S);
+    await driveUpload(enc);toast('✅ ארויפגעלאדן — פארשלאסן')}
+   catch(e){toast('❌ '+e.message)}};
+  $('gDown').onclick=async()=>{try{gSave();toast('☁️ לאדט אראפ...');
+    await googleToken($('gClient').value.trim());
+    const enc=await driveDownload();
+    S=await decryptData($('gPass').value,enc);save();closeModal();draw();toast('✅ סינקט פון Drive!')}
+   catch(e){toast('❌ '+e.message+' (פאסווארט ריכטיג?)')}};
+  $('syncIn').onclick=()=>{try{const b=JSON.parse($('syncBox').value);
+    if(b.type!='aichat-sync'||!b.data)throw 0;
+    S=b.data;save();closeModal();draw();toast('✅ סינקט!')}
+   catch(e){toast('❌ נישט קיין גילטיגער סינק טעקסט')}}};
+ $('mExport').onclick=()=>{const t=group().msgs.map(m=>m.who+': '+m.text).join('\n\n');
+  if(navigator.clipboard)navigator.clipboard.writeText(t);toast('📋 קאפירט')};
+ $('mDiscuss').onclick=()=>{const t=prompt('טעמע (לאז ליידיג — זיי הייבן אליין אן)');
+  S.rounds=0;save();closeModal();
+  $('inp').value=t||'הייבט אליין אן אן אינטערעסאנטן שמועס צווישן זיך — קלייבט אליין א טעמע און רעדט איינער צום צווייטן.';send()};
+ $('mPause').onclick=()=>{const g=group();g.pausedIds=g.pausedIds||[];
+  const inChat=S.ais.filter(a=>!g.aiIds||g.aiIds.includes(a.id));
+  modal('<h3>⏸ אפשטעל אין דעם שמועס</h3><p>נאר פאר דער גרופע — אנדערע גרופעס ווערן נישט אנגערירט.</p>'+
+   inChat.map(a=>'<button class=alt data-pz="'+a.id+'">'+(g.pausedIds.includes(a.id)?'▶️ ':'⏸ ')+esc(a.name)+(g.pausedIds.includes(a.id)?' (אפגעשטעלט)':'')+'</button>').join('')+
+   '<button id=pzAll class=alt>⏸ אפשטעל אלע</button><button id=pzNone class=alt>▶️ לאז אלע ווייטער</button>'+
+   '<button class=alt id=mClose>צוריק</button>');
+  $('mClose').onclick=closeModal;
+  document.querySelectorAll('[data-pz]').forEach(b=>b.onclick=()=>{const id=+b.dataset.pz;
+   g.pausedIds=g.pausedIds.includes(id)?g.pausedIds.filter(x=>x!=id):[...g.pausedIds,id];save();$('mPause').onclick()});
+  $('pzAll').onclick=()=>{g.pausedIds=inChat.map(a=>a.id);save();$('mPause').onclick()};
+  $('pzNone').onclick=()=>{g.pausedIds=[];save();$('mPause').onclick()}};
+ const askAll=async(prompt,label)=>{const act=activeFor(group());
+   if(!act.length){toast('צולייג ערשט אן AI');return}closeModal();
+   group().msgs.push({who:'System',text:label});save();draw();
+   for(const ai of act){try{const r=await callAI(ai,[{role:'system',content:'You are '+ai.name+(ai.role?', the '+ai.role:'')+'.'},{role:'user',content:prompt}]);
+     group().msgs.push({who:ai.name,text:r})}catch(e){group().msgs.push({who:'System',text:'❌ '+ai.name+': '+e.message})}
+    save();draw()}};
+ $('mCompare').onclick=()=>{const q=prompt('די פראגע צו פארגלייכן');if(q)askAll(q+'\nAnswer independently.','⚖️ פארגלייך: '+q)};
+ $('mJudge').onclick=()=>askAll('Judge this discussion. Identify strongest arguments, weakest arguments, unsupported claims, missing information, remaining disagreements. Do not assume the majority is correct.\n\n'+group().msgs.map(m=>m.who+': '+m.text).join('\n'),'👨‍⚖️ Judge');
+ $('mVote').onclick=()=>{const q=prompt('אויף וואס שטימט מען?');if(q)askAll('Vote YES or NO on: '+q+'\nStart with YES or NO, then explain briefly.','🗳 שטימען: '+q)};
+ $('mSearch').onclick=()=>{const q=prompt('זוך ווארט');if(!q)return;const hits=[];
+   S.groups.forEach(g=>g.msgs.forEach(m=>{if(m.text.toLowerCase().includes(q.toLowerCase()))hits.push(g.name+' · '+m.who+': '+m.text.slice(0,140))}));
+   modal('<h3>🔎 רעזולטאטן</h3><p>'+(hits.length?hits.map(esc).join('<br><br>'):'גארנישט געפונען')+'</p><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal};
+ $('mLearner').onclick=()=>{const L=S.learner;
+  modal('<h3>🧠 Offline Learner AI</h3><p>ער לערנט זיך <b>נאר פון אונזערע שמועסן</b> אין דער עפפ. ער האט א בעסיק דיקטשענערי ('+Object.keys(DICT).length+' ווערטער) און כלים זיך ווייטער צו לערנען: ווערטער, וואס קומט נאך וואס, און פראגע→ענטפער פארן.</p>'+
+  '<p>לעוועל: <b>'+Math.floor(Math.sqrt(L.xp/20))+'</b> · XP: '+L.xp+'<br>ווערטער געלערנט: <b>'+Object.keys(L.words).length+'</b><br>פראגע-ענטפער פארן: <b>'+Object.keys(L.pairs).length+'</b><br>מעסעדזשעס געלערנט פון: '+L.seen+'</p>'+
+  '<button id=lOver>🔍 איבערזוכט אויף דער עפפ — וואס דארף בעסער ווערן</button>'+
+  '<button id=lToggle>'+(L.on?'⏸ שטעל אפ דעם Learner':'▶️ צינד אן דעם Learner')+'</button>'+
+  '<button id=lWords class=alt>📖 ווייז געלערנטע ווערטער</button>'+
+  '<button id=lBrain class=alt>🧠 עקספארט זיין פארשטאנד (אן שמועסן, אן keys)</button>'+
+  '<button id=lBrainIn class=alt>📥 אימפארט א פארשטאנד</button>'+
+  '<button id=lMerge class=alt>🔀 מיש צוזאמען א צווייטן פארשטאנד</button>'+
+  '<button id=lDream class=alt>🌙 חלום-לערנען יעצט</button>'+
+  '<button id=lLang class=alt>🗣 שפראך-שומר</button>'+
+  '<button id=lInfer class=alt>💡 וואס האט ער אליין אויסגעפונען?</button>'+
+  '<button id=lReset class=alt>🗑 פארגעס אלעס און הייב אן פון דאסניי</button>'+
+  '<button class=alt id=mClose>צוריק</button>');
+  $('mClose').onclick=closeModal;
+  $('lOver').onclick=()=>{const r=overseerReport();
+   modal('<h3>🔍 איבערזוכט אויף דער עפפ</h3><p>געזונטהייט: <b>'+r.score+'/100</b> · מעסעדזשעס: '+r.totalMsgs+' · דאטא: '+r.kb+' KB</p>'+
+   (r.good.length?'<p>'+r.good.map(g=>'✅ '+esc(g)).join('<br>')+'</p>':'')+
+   (r.issues.length?r.issues.map((x,i)=>'<p>⚠️ <b>'+esc(x[0])+'</b><br>👉 '+esc(x[1])+'</p>').join(''):'<p>✅ אלעס זעט גוט אויס. גארנישט דארף יעצט בעסער ווערן.</p>')+
+   '<button id=oCopy class=alt>📋 קאפי דעם רעפארט</button><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal;
+   $('oCopy').onclick=()=>{copyText('APP OVERSEER REPORT\nHealth: '+r.score+'/100\n'+
+    r.issues.map((x,i)=>(i+1)+'. PROBLEM: '+x[0]+'\n   FIX: '+x[1]).join('\n'));toast('📋 קאפירט')}};
+  $('lToggle').onclick=()=>{L.on=!L.on;save();closeModal();toast(L.on?'🧠 Learner אן':'⏸ Learner אויס')};
+  $('lWords').onclick=()=>{const top=Object.keys(L.words).sort((a,b)=>L.words[b]-L.words[a]).slice(0,60);
+   modal('<h3>📖 געלערנטע ווערטער</h3><p>'+(top.map(w=>esc(w)+' ('+L.words[w]+')').join(', ')||'נאך גארנישט — רעד מיט מיר!')+'</p><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal};
+  $('lBrain').onclick=()=>{const brain={type:'learner-brain',v:1,learner:S.learner};
+   const t=JSON.stringify(brain);copyText(t);
+   modal('<h3>🧠 זיין פארשטאנד</h3><p>קיין שמועסן, קיין API keys — נאר וואס ער האט זיך געלערנט. דרוק קאפי, אדער האלט אראפ אויפן טעקסט און קאפי אליין.</p><textarea id=brainOut rows=6 readonly></textarea><button id=brainCopy>📋 קאפי</button><button class=alt id=mClose>צוריק</button>');
+   $('brainOut').value=t;
+   $('brainCopy').onclick=()=>{copyText(t);toast('📋 קאפירט')};
+   $('mClose').onclick=closeModal};
+  $('lBrainIn').onclick=()=>{modal('<h3>📥 אימפארט א פארשטאנד</h3><p>פאסט אריין דעם brain טעקסט:</p><textarea id=brainIn rows=6></textarea><button id=brainGo>אימפארט</button><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal;
+   $('brainGo').onclick=()=>{try{const b=JSON.parse($('brainIn').value);
+     if(b.type!='learner-brain'||!b.learner)throw new Error('bad');
+     S.learner=b.learner;save();closeModal();toast('🧠 פארשטאנד אימפארטירט — '+Object.keys(S.learner.words||{}).length+' ווערטער')}
+    catch(e){toast('❌ דאס איז נישט קיין גילטיגער brain טעקסט')}}};
+  $('lMerge').onclick=()=>{modal('<h3>🔀 מוח-צוזאמענמישונג</h3><p>פאסט אריין א צווייטנס brain. זיין פארשטאנד מישט זיך מיט דיינעם — אן זען זיינע שמועסן.</p><textarea id=mergeIn rows=6></textarea><button id=mergeGo>מיש צוזאמען</button><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal;
+   $('mergeGo').onclick=()=>{try{const b=JSON.parse($('mergeIn').value);if(b.type!='learner-brain')throw 0;
+     const added=mergeBrain(b.learner);closeModal();toast('🔀 צוזאמענגעמישט! '+added+' נייע ווערטער')}
+    catch(e){toast('❌ נישט קיין גילטיגער brain')}}};
+  $('lDream').onclick=()=>{const r=dreamLearn();
+   modal('<h3>🌙 חלום-לערנען</h3><p>ער האט איבערגעגאנגען זיין פארשטאנד ווי אין שלאף:<br>🧹 אויסגערייניגט: '+r.pruned+' שוואכע ווערטער<br>💪 געשטארקט: '+r.strengthened+' פארבינדונגען<br>💡 אליין אויסגעפונען: '+r.derived.length+' נייע זאכן'+(r.derived.length?'<br>'+r.derived.map(esc).join('<br>'):'')+'</p><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal};
+  $('lLang').onclick=()=>{const r=languageGuardian();
+   modal('<h3>🗣 שפראך-שומר</h3><p>ער היט אפ דיין אידיש פונקט ווי דו רעדסט עס.<br>אידישע ווערטער געלערנט: <b>'+r.yiddishWords+'</b> פון '+r.total+' ווערטער אינאיינעם.<br><br>דיינע מערסטע אידישע ווערטער:<br>'+(r.top.map(w=>esc(w)).join(', ')||'נאך גארנישט — רעד אידיש מיט אים!')+'</p><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal};
+  $('lInfer').onclick=()=>{const d=inferNew();save();
+   const all=Object.keys(S.learner.pairs).filter(k=>S.learner.pairs[k].derived);
+   modal('<h3>💡 אליין אויסגעפונען</h3><p>זאכן וואס קיינער האט אים נישט געלערנט — ער האט זיי אליין צוזאמענגעשטעלט פון וואס ער ווייסט:</p><p>'+(all.length?all.map(k=>esc(S.learner.pairs[k].a)).join('<br><br>'):'נאך גארנישט. לערן אים זאכן ווי "a cat is an animal" און "an animal is alive" — און ער וועט אליין אויסגעפינען דאס דריטע.')+'</p><button class=alt id=mClose>צוריק</button>');
+   $('mClose').onclick=closeModal};
+  $('lReset').onclick=()=>{S.learner={on:true,xp:0,pairs:{},next:{},words:{},seen:0};save();closeModal();toast('🗑 פארגעסן — הייב אן פון דאסניי')}};
+ $('mSummary').onclick=async()=>{const ai=S.ais.find(a=>a.on!==false);if(!ai){toast('צולייג ערשט אן AI');return}
+  closeModal();toast('מאך סיכום…');
+  try{const r=await callAI(ai,[{role:'user',content:'Summarize this group chat briefly:\n'+group().msgs.map(m=>m.who+': '+m.text).join('\n')}]);
+   group().msgs.push({who:'System',text:'📋 '+r});save();draw()}catch(e){toast('❌ '+e.message)}}};
+draw();
+</script></body></html>
